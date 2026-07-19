@@ -27,6 +27,55 @@ rejected).
 
 ---
 
+### E15 — WolfBench sample · Qwen3.6-35B GPTQ + xR64ABS (shared expert) ✅
+- First benchmark of current-gen Qwen on xCaliber (feat/xr64abs-shared-experts).
+- Result: **2/10 (0.200)**, 7 AgentTimeoutError, wall 2h48m36s.
+- Same headline as Qwen3-30B (E7: 2/10, 0 exc, 54m) but 3x wall + heavy
+  timeouts: Qwen3.6 emits always-on thinking preambles, burning agent turn
+  budget. Kernel not implicated (E14: +18% vs stock). Follow-up lever:
+  disable/limit thinking via chat-template kwargs or reasoning-effort flag,
+  then rerun — plausibly unlocks the model's real capability.
+- Ran concurrent with Gemma full-89 (GPU0) — shared CPU/docker contention.
+
+### E14 — xR64ABS shared-expert support · Qwen3.6-35B validated ✅
+- Branch feat/xr64abs-shared-experts (4 commits, worktree): shared-expert
+  MoE handled via vLLM runner-owned summation (method returns routed tensor
+  only; double-add impossible per source analysis of SharedFusedMoE /
+  DefaultMoERunner), plain-GPTQ FusedMoE hook (palmfuture checkpoints),
+  per_expert_scale ones-default + present-but-None guard (review fix).
+- GPU validation (palmfuture/Qwen3.6-35B-A3B-GPTQ-Int4, GPU1): xR64ABS
+  active via new hook, coherent output. A/B vs stock marlin: both coherent,
+  content-equivalent (token drift ≈ fp rounding across kernels);
+  **throughput 67.70 vs 57.37 tok/s = +18.0% for xR64ABS**, shared expert
+  included. First current-gen Qwen on xCaliber kernels.
+- Benchmark arm (sample-10) launched. Unlocks entire Qwen3.5/3.6 MoE family.
+
+### E11 — WolfBench FULL 89 · Qwen3-30B W4A16 + xR64ABS ✅ (leaderboard-comparable)
+- Protocol: terminal-bench@2.0 full 89 tasks, terminus-2, docker, concurrent
+  4, timeout 3600 s, ctx 16384, GPU1, n=1 run.
+- Result: **4/88 scored (0.045)**, 21 AgentTimeoutError + 1 VerifierTimeout,
+  wall **9h01m22s**. (88 not 89 trials — 1 unscheduled, investigate.)
+- Context: full-89 is much harder than the 10-task sample (leaders: ~0.84
+  sample vs ~0.5-0.6 full). 0.045 sits in the small-model tier
+  (gpt-5.4-mini-class), consistent with the sample-10 placement.
+- Caveats: n=1 (leaderboard rows are n=5); ~half the run overlapped the
+  Gemma full run (separate GPUs, shared CPU/docker → timeout pressure).
+
+### Template fix note (2026-07-19) — affects all Gemma arms before this date
+- google/gemma-4-26B-A4B-it shipped a canonical chat template 2026-07-09
+  ("Fixed tool-calling loops, turn closures, and thinking content-ordering"),
+  repo updated 2026-07-15. Intel's AutoRound quant (our base) last synced
+  2026-04-03 → E6/E8 Gemma sample arms ran on the PRE-FIX template; their
+  0.200 may understate Gemma, and the observed repetition loops are
+  plausibly template-related, not numeric.
+- Applied: new chat_template.jinja grafted into gemma4-26b-int4-routerfix
+  (backup kept: chat_template.jinja.pre-fix.bak). tokenizer_config.json /
+  tokenizer.json kept from Intel (google's cleanup removes fields the quant
+  config may reference; tokenizer vocab unchanged). Full-89 Gemma run (E12)
+  uses the FIXED template. Comparability caveat: E6/E8 vs E12 differ in
+  template as well as task count — rerun sample arms on the new template
+  before any Gemma sample-vs-full claims.
+
 ### E10 — WolfBench sample · Qwen3-30B bf16 (unquantized, stock vLLM) ✅
 - Arm: Qwen/Qwen3-30B-A3B-Instruct-2507 bf16, TP2 across BOTH GPUs (61 GB
   does not fit one 48 GB Ada), VLLM_PLUGINS='' (no xCaliber code in path),
