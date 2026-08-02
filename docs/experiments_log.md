@@ -27,6 +27,144 @@ rejected).
 
 ---
 
+### E24 — WolfBench FULL 89 · IN-HOUSE RTN int4 Qwen3.6 + MTP ✅ (recipe A/B)
+- Our 6-minute RTN quant (E24a) vs palmfuture calibrated GPTQ (E22),
+  serving identical. Result: **25/83 (0.281)**, 57 TO + 6 RuntimeError
+  (watch if rerun), wall 17h11m38s. tok/s max 112.9 / avg 62.2 (lighter
+  contention than E22's window).
+- vs E22 0.326: −4 solves ≈ 0.7σ — parity within noise, direction hints
+  small calibration benefit. VERDICT: expert-only RTN W4 g128 sym is a
+  viable no-calibration recipe for agentic serving; 14.9% weight divergence
+  (E24a) did not translate into significant task loss. Calibrated pass on
+  122B judged unnecessary → bf16 source (250G) safe to delete.
+- FINAL full-89 scoreboard: 0.326 pf-int4+MTP · 0.292 base · 0.281 RTN+MTP
+  · 0.225 Gemma · 0.157 Gemma-ngram2 · 0.067 bf16(2GPU) · 0.045 Qwen3-int4.
+
+### E23 — WolfBench FULL 89 · Qwen3.6-35B no-think, NO spec (baseline) ✅
+- Completes the MTP timing/accuracy pair vs E22. GPU0, n=1.
+- Result: **26/87 (0.292)**, 60 timeout-retries, wall 17h17m56s (2 trials
+  unscheduled). Both arms ran under comparable mixed contention.
+- Pair verdict: MTP +3 solves (0.326 vs 0.292, within n=1 noise), −1h07m
+  wall (−6.4%), fewer timeout-retries (53 vs 60). Now 5/5 paired
+  comparisons (3 sample + 2 full) with MTP ≥ baseline on every axis:
+  adopt MTP unconditionally for Qwen3.6 serving.
+
+### E17b — Replicates: no-think baseline sample x2 ✅
+- Two additional E17-config runs: 4/10, 5/10 → n=3 spread {4,4,5}, avg 0.433.
+- Pair vs MTP n=3 {5,5,6} avg 0.533: MTP ≥ baseline in every run; ranges
+  4-5 vs 5-6. MTP shows a consistent small accuracy edge on top of the
+  throughput gain (still n=3 — suggestive, not conclusive).
+
+### E24a — In-house Qwen3.6-35B int4 (RTN) created ✅ (benchmark pending)
+- /tmp/hf-cache/qwen36-35b-w4a16-rtn: 24.40 GB, experts-only RTN W4 g128 sym,
+  GPTQ per-expert layout. vs palmfuture same-model reference: **124,611
+  tensors, 0 key/shape/dtype mismatches**; MTP block bf16 BIT-EXACT.
+- Bug caught in adaptation: mtp fused expert tensors matched the expert
+  quantization regex — would have silently quantized the speculator head;
+  now routed to bf16 passthrough (self-check verified).
+- Weight-level RTN-vs-calibrated-GPTQ divergence (layer0/exp0/gate):
+  mean abs 0.000487 (~14.9% relative) — the recipe gap the E24 benchmark
+  will translate into (or not) behavioral difference.
+- Next: smoke (load+MTP+coherence) then full-89 MTP arm vs E22.
+
+### E21b — Replicates: no-think+MTP sample x2 ✅ (spread confirmed)
+- Two additional runs of the E21 config: **5/10 and 5/10** (walls ~2h02m).
+- n=3 spread: {6,5,5} → avg 0.533, best 0.60, worst 0.50. Record config is
+  real, not seed luck. First multi-run spread of the campaign.
+
+### E22 — WolfBench FULL 89 · Qwen3.6-35B no-think + MTP ✅ ★★★ local record
+- Flagship config (E21 gate) at full scale, GPU1, n=1.
+- Result: **29/89 (0.326)**, 53 timeout-retries, wall 16h11m34s (wall NOT
+  clean — ran concurrent with E20 then E23; timing pair vs E23 is the
+  clean comparison).
+- **Best local full-89 score of the campaign** (+45% over Gemma's 0.225;
+  7x Qwen3's 0.045). A 35B int4 MoE on ONE workstation GPU, through
+  xR64ABS + shared-expert branch + native MTP speculation.
+- Full-89 scoreboard: Qwen3.6-mtp 0.326 · Gemma 0.225 · Gemma-ngram2 0.157
+  · bf16-Qwen3 0.067 (2 GPU) · int4-Qwen3 0.045.
+
+### E20 — WolfBench FULL 89 · Gemma 4 + ngram k=2 ❌ (reject; Gemma spec closed)
+- Gate-approved via E18. Result: **14/89 (0.157)**, 44 TO, wall 13h31m45s.
+- vs E12 baseline (20/89, 0.225, 47 TO, 14h38m): wall only −7.6%, accuracy
+  point-estimate −6 tasks (~1.1σ at n=1 — not conclusive, but wrong
+  direction). Acceptance degraded 50% (sample) → 29-38% (full mix).
+- VERDICT: reject ngram k=2 for Gemma at full scale. With draft_model
+  architecturally blocked (E14) and ngram unpaying at k=5 (E8) and k=2
+  (here), Gemma-4 speculative decoding is CLOSED in vLLM 0.19.1. Ran
+  concurrent with E22 (symmetric contention caveat).
+
+### E21 — WolfBench sample · Qwen3.6-35B no-think + MTP ✅ ★★ new local record
+- One variable vs E17 (4/10): + native MTP speculation (method mtp, k=1;
+  bf16 MTP head ships in palmfuture checkpoint, excluded from quant).
+- Result: **6/10 (0.600)**, 3 TO, wall 2h00m. MTP acceptance 83.7-92.3%,
+  mean acceptance length 1.84-1.92 (max 2). Ties t2+claude-sonnet-4-6 on
+  the sample-10 table — best local arm of the campaign.
+- 4→6 vs E17 is n=1 noise + timeout relief; the defensible claim is
+  accuracy ≥ no-spec with ~90% draft acceptance. ADOPT no-think+MTP as the
+  Qwen3.6 flagship config. Tasks 19/20 (EAGLE/distill) CANCELLED — moot.
+- Full-89 pair (E22 MTP + E23 no-spec baseline) queued on GPU1.
+
+### E13 — WolfBench FULL 89 · Qwen3-30B bf16 (stock, TP2) ✅ (completes int4 A/B)
+- Full protocol, BOTH GPUs (TP2), VLLM_PLUGINS='', n=1.
+- Result: **6/89 (0.067)**, 27 AgentTimeoutError, wall **11h09m09s**.
+- vs E11 int4+xR64ABS (4/88, 0.045, 9h01m, ONE GPU): 2-task delta = n=1
+  noise; bf16 needed 2x GPUs and +2h08m wall. VERDICT at both sample and
+  full scale: W4A16+xCaliber ≈ accuracy-neutral vs bf16 with decisively
+  better deployment economics (half the hardware, faster end-to-end).
+
+### E19 — Qwen3.5-122B-A10B: RTN W4A16 quant + PP=2 xR64ABS serving ✅ ★ milestone
+- Quantized in-house: streaming RTN, experts-only int4 g128 sym, GPTQ format
+  (per-expert layout mirroring palmfuture; fused-3D source sliced; packing
+  bit-verified vs reference + repo uint4b8 convention). 250 GB bf16 → 78.8 GB.
+- Serving: **pipeline_parallel_size=2 across 2x48 GB Ada — WORKS with
+  xR64ABS** (kernel guard checks TP/EP/DP/PCP/SP, not PP; all 48 MoE layers
+  active on the monolithic kernel, shared experts handled by feature branch).
+- Config floor: util 0.93, max_model_len 2048 OK (5.63 GiB KV); 0.85/4096
+  fails KV allocation. Probes correct (Paris / valid fibonacci / 17+25=42).
+- Remaining (open): longer-context headroom (VLLM_PP_LAYER_PARTITION uneven
+  split; or quantize attn too), quality eval vs FP8 reference, optional GPTQ
+  calibrated pass (source kept on disk). First 122B-class model on xCaliber.
+
+### E17 — WolfBench sample · Qwen3.6-35B no-think ✅ ★ best local sample score
+- One variable vs E15: chat template default flipped to enable_thinking=false
+  (empty <think> block prefilled; --reasoning-parser NOT used — it misroutes
+  content to 'reasoning' when the think block closes in-prompt).
+- Result: **4/10 (0.400)**, 6 timeout-retries en route, run completed.
+  Solved: qemu-startup, regex-log, log-summary-date-ranges,
+  configure-git-webserver — incl. 2 tasks NO other local arm ever solved.
+- **2x the thinking arm (E15: 2/10)**: thinking preambles were costing both
+  clock AND accuracy on agentic tasks. ADOPT no-think for Qwen3.6 agentic
+  serving. (n=1; first run of this arm crashed on a root-owned lock.json
+  from a task container — harbor collection flake, rerun clean.)
+
+### E18 — WolfBench sample · Gemma 4 + ngram k=2 ✅ (gate PASSES → E19 GO)
+- One variable vs E16: ngram spec k=5→2 (per E8 per-position acceptance
+  data 0.41/0.41/0.24/0.12/0.00).
+- Result: 1/10, 1 timeout, wall **1h04m18s** (E16 baseline: 2/10, 4 TO,
+  1h53m38s). Acceptance 50.0% (vs 23.5% at k=5).
+- Verdict: speed decisively positive (-44% wall, timeouts 4→1); accuracy
+  1-vs-2 within n=1 noise. Full-89 E19 approved per gate condition.
+
+### E12 — WolfBench FULL 89 · Gemma 4 26B int4 + xR64ABS (fixed template) ✅
+- Full protocol (89 tasks, concurrent 4, timeout 3600), GPU0, n=1, FIXED
+  chat template throughout.
+- Result: **20/89 solved (0.225)**, 47 AgentTimeoutError, wall 14h37m34s.
+- **5x Qwen int4's full-89 score** (E11: 0.045). For a 26B int4 local model,
+  0.225 sits well above mini-class API models on the same benchmark.
+- Caveats: n=1; ran concurrent with other arms much of the time (timeout
+  pressure — 47 TOs suggests headroom on a quiet box); template attribution
+  see E16.
+
+### E16 — WolfBench sample · Gemma 4, fixed template redo ✅ (neutral on sample)
+- One variable vs E6: chat template (2026-07-09 canonical fix). Same 10
+  tasks, GPU1.
+- Result: **2/10 (0.200), 4 TO, 1h53m38s — identical score to E6** (old
+  template: 2/10, 2 TO).
+- Interpretation: template fix is NEUTRAL on the easy sample set; E12's
+  full-89 strength is therefore mostly Gemma capability on the broader task
+  mix (template may still matter on tool-call-heavy tasks — untestable
+  without a 15h old-template full run; not planned).
+
 ### E15 — WolfBench sample · Qwen3.6-35B GPTQ + xR64ABS (shared expert) ✅
 - First benchmark of current-gen Qwen on xCaliber (feat/xr64abs-shared-experts).
 - Result: **2/10 (0.200)**, 7 AgentTimeoutError, wall 2h48m36s.
